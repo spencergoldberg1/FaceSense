@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use FaceSense in your research, please cite it as below."
+title: "FaceSense: Emotion Detection from Faces with AlexNet"
+type: software
+version: 0.2.0
+license: MIT
+repository-code: "https://github.com/spencergoldberg1/FaceSense"
+abstract: >-
+  A research project on how a convolutional neural network learns to read
+  facial expressions, using AlexNet as the framework. Began at Florida
+  Atlantic University; now a reproducible, containerized system for preparing
+  data, training, evaluating and inspecting models.
+keywords:
+  - emotion recognition
+  - facial expression
+  - AlexNet
+  - convolutional neural network
+  - transfer learning
+authors:
+  - family-names: Goldberg
+    given-names: Spencer

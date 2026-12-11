@@ -69,3 +69,25 @@ def test_upload_to_prediction(client):
     assert 0 <= client.post(f"/api/runs/{name}/evaluate").json()["accuracy"] <= 1
     result = client.post(f"/api/runs/{name}/predict", files={"file": ("a.png", png(100))}).json()
     assert set(result["faces"][0]["scores"]) == {"happy", "sad"}
+
+
+def test_inspector(client):
+    files = {f"set/{name}/{i}.png": png(base + i)
+             for name, base in (("happy", 200), ("sad", 20)) for i in range(8)}
+    upload(client, zipped(files))
+    client.post("/api/datasets/prepare", json={"name": "demo"})
+    body = {"dataset": "demo", "epochs": 1, "batch_size": 4, "image_size": 64, "pretrained": False}
+    name = client.post("/api/runs", json=body).json()["name"]
+    for _ in range(240):
+        if client.get("/api/runs").json()[0]["status"] != "running":
+            break
+        time.sleep(0.5)
+
+    sent = {"file": ("a.png", png(100))}
+    result = client.post(f"/api/runs/{name}/inspect", files=sent, data={"class_name": "sad"}).json()
+    assert [layer["name"] for layer in result["layers"]] == [f"conv{i}" for i in range(1, 6)]
+    assert all(len(layer["maps"]) == 8 for layer in result["layers"])
+    assert result["cam_class"] == "sad" and len(result["distortions"]) == 8
+    assert result["cam"].startswith("data:image/png;base64,")
+    bad = client.post(f"/api/runs/{name}/inspect", files=sent, data={"class_name": "joy"})
+    assert bad.status_code == 400

@@ -6,7 +6,7 @@ A research project on how a convolutional neural network learns to read facial e
 
 **Author:** Spencer Goldberg · [Original presentation (PDF)](Emotion%20Recognition.pdf) · [Video](https://youtu.be/tQvNlkWWUNg)
 
-![The FaceSense web app](docs/images/app.jpg)
+![The FaceSense web app: the Architecture page lists every layer of AlexNet](docs/images/app.jpg)
 
 ## Contents
 
@@ -22,6 +22,7 @@ A research project on how a convolutional neural network learns to read facial e
 - [Troubleshooting](#troubleshooting)
 - [Limitations and responsible use](#limitations-and-responsible-use)
 - [References](#references)
+- [License and citation](#license-and-citation)
 
 ## Research question
 
@@ -176,7 +177,20 @@ uv run facesense doctor
 2. **Prepare** the dataset to create the training, validation and test splits.
 3. **Train.** AlexNet is the default; ResNet-18 and ResNet-50 are available for comparison.
 4. **Evaluate** on the test set: accuracy, macro-F1, per-class precision and recall, and a confusion matrix.
-5. **Try it** on a photo or your camera.
+5. **Try it** on a photo or your camera, then open the **inspector** to see inside the network (below).
+
+### The web app
+
+| Page | What it is for |
+|---|---|
+| **Overview** | Detected hardware, datasets, models and the next step to take |
+| **Datasets** | Import images, create splits, see class balance and example images |
+| **Train** | Pick a dataset and model, set epochs and batch size, watch loss and accuracy live |
+| **Architecture** | Every layer of the selected model with output shapes and parameter counts |
+| **Results** | Learning curves, per-class precision and recall, confusion matrix |
+| **Playground** | Try a photo or camera frame; the **inspector** shows the network's input, where it looked, what each convolution layer responds to, and how training distorts the image |
+
+The inspector is available for AlexNet. The heat map is Grad-CAM on the last convolution layer: it shows where the evidence for an emotion came from, not a complete explanation of the decision.
 
 Results depend on the data, random seed and hardware, so run the evaluation on your own setup. Each run is saved under `runs/` with its settings and history.
 
@@ -263,3 +277,9 @@ uv run ruff check .
 - Krizhevsky, Sutskever and Hinton, [ImageNet Classification with Deep Convolutional Neural Networks](https://papers.nips.cc/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html), 2012.
 - Goodfellow et al., [Challenges in Representation Learning](https://arxiv.org/abs/1307.0414), 2013 (FER2013).
 - Zhong et al., [Random Erasing Data Augmentation](https://arxiv.org/abs/1708.04896), 2017.
+
+## License and citation
+
+The code is released under the [MIT License](LICENSE). The license covers this software only. Datasets and pretrained weights keep their own terms: check the license of any image dataset you use (for example FER2013) and of the ImageNet-pretrained weights from torchvision before redistributing them or models built on them.
+
+If you use FaceSense in research, please cite it. GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff).

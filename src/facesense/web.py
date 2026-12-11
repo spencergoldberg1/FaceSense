@@ -9,13 +9,15 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
 
 from . import data
 from .engine import evaluate
+from .explain import explain
 from .hardware import detect
-from .models import ARCHITECTURES
+from .models import ARCHITECTURES, describe_model
 from .predict import predict_image
 from .workspace import Workspace, check_name
 
@@ -35,6 +37,7 @@ class TrainRequest(BaseModel):
     batch_size: int = Field(64, ge=2, le=1024)
     image_size: int = Field(224, ge=64, le=448)
     pretrained: bool = True
+    lr: float | None = Field(None, gt=0, le=1)
 
 
 def create_app(root=None):
@@ -62,9 +65,26 @@ def create_app(root=None):
     async def not_found(_, error):
         return JSONResponse({"detail": str(error)}, status_code=404)
 
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/architectures/{arch}")
+    def architecture(arch: str, classes: int = 7, image_size: int = 224):
+        if not 2 <= classes <= 100 or not 64 <= image_size <= 448:
+            raise ValueError("classes or image size out of range")
+        return describe_model(arch, classes, image_size)
+
+    @app.get("/api/datasets/{name}/samples")
+    def samples(name: str):
+        return workspace.sample_images(name)
+
+    @app.get("/api/datasets/{name}/image/{where}/{cls}/{filename}")
+    def dataset_image(name: str, where: str, cls: str, filename: str):
+        path = workspace.image_path(name, where, cls, filename)
+        return FileResponse(path, headers={"Cache-Control": "max-age=3600"})
 
     @app.get("/api/system")
     def system():
@@ -112,8 +132,7 @@ def create_app(root=None):
         (workspace.run_path(name) / "report.json").write_text(json.dumps(report, indent=2))
         return report
 
-    @app.post("/api/runs/{name}/predict")
-    def classify(name: str, file: UploadFile = File(), detect_faces: bool = Form(True)):
+    def read_image(file):
         content = file.file.read(MAX_IMAGE_BYTES + 1)
         if len(content) > MAX_IMAGE_BYTES:
             raise ValueError("image is larger than 15 MB")
@@ -122,6 +141,19 @@ def create_app(root=None):
             image.load()
         except (OSError, Image.DecompressionBombError) as error:
             raise ValueError("that file is not a readable image") from error
-        return predict_image(workspace.checkpoint(name), image, detect_faces)
+        return image
+
+    @app.post("/api/runs/{name}/predict")
+    def classify(name: str, file: UploadFile = File(), detect_faces: bool = Form(True)):
+        return predict_image(workspace.checkpoint(name), read_image(file), detect_faces)
+
+    @app.post("/api/runs/{name}/inspect")
+    def inspect(
+        name: str,
+        file: UploadFile = File(),
+        class_name: str | None = Form(None),
+        detect_faces: bool = Form(True),
+    ):
+        return explain(workspace.checkpoint(name), read_image(file), class_name, detect_faces)
 
     return app

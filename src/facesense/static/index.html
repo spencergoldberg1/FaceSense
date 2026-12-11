@@ -4,257 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FaceSense</title>
-<style>
-  :root { color-scheme: light dark; --line: #8884; --accent: #2f8f4e; }
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 860px; margin: 0 auto; padding: 24px; }
-  h1 { margin: 0; } h2 { font-size: 17px; margin: 0 0 10px; }
-  section { border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 16px; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-  input, select, button { font: inherit; padding: 5px 8px; }
-  input[type=number] { width: 80px; }
-  button { cursor: pointer; } button:disabled { cursor: default; }
-  table { border-collapse: collapse; margin: 8px 0; }
-  td, th { border: 1px solid var(--line); padding: 3px 9px; text-align: right; }
-  th:first-child, td:first-child { text-align: left; }
-  .muted { opacity: .7; } #message { color: #c0392b; min-height: 1.5em; }
-  progress { width: 100%; accent-color: var(--accent); }
-  pre { overflow: auto; max-height: 220px; font-size: 12px; }
-  canvas, video { max-width: 100%; border-radius: 8px; }
-  video { width: 360px; }
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%232f9e5b'/%3E%3Ccircle cx='12' cy='12' r='4' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<h1>FaceSense</h1>
-<p class="muted">Facial expression classification. Expressions are not a reliable measure of how someone feels.</p>
-<div id="message" role="alert"></div>
-
-<section>
-  <h2>Hardware</h2>
-  <div id="system">Checking…</div>
-</section>
-
-<section>
-  <h2>1. Data</h2>
-  <div class="row">
-    <input id="upload-name" placeholder="dataset name">
-    <input id="upload-file" type="file" accept=".zip">
-    <button id="upload">Upload zip</button>
-  </div>
-  <p class="muted">A zip with one folder of images per class, or copy folders into <code>data/raw/&lt;name&gt;/</code>.</p>
-  <div id="datasets"></div>
-</section>
-
-<section>
-  <h2>2. Train</h2>
-  <div class="row">
-    <label>Dataset <select id="dataset"></select></label>
-    <label>Model <select id="model"></select></label>
-    <label>Epochs <input id="epochs" type="number" value="10" min="1"></label>
-    <label>Batch <input id="batch" type="number" value="64" min="2"></label>
-    <label>Image size <input id="size" type="number" value="224" min="64" max="448"></label>
-    <label><input id="pretrained" type="checkbox" checked> Pretrained</label>
-    <button id="train">Start training</button>
-  </div>
-  <div id="runs"></div>
-</section>
-
-<section>
-  <h2>3. Try a model</h2>
-  <div class="row">
-    <label>Model <select id="run"></select></label>
-    <input id="image" type="file" accept="image/*">
-    <button id="camera">Use camera</button>
-    <button id="snap" hidden>Take photo</button>
-  </div>
-  <video id="video" autoplay playsinline hidden></video>
-  <canvas id="canvas" hidden></canvas>
-  <div id="result"></div>
-</section>
-
-<script>
-const $ = id => document.getElementById(id);
-// Build elements with text nodes only, so folder and file names are never treated as HTML.
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter(c => c !== null && c !== undefined));
-  return node;
-}
-const pct = x => (x * 100).toFixed(1) + "%";
-
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(typeof body.detail === "string" ? body.detail : "request failed (" + response.status + ")");
-  }
-  return body;
-}
-const post = (path, data) => api(path, data instanceof FormData ? {method: "POST", body: data}
-  : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data || {})});
-
-async function act(button, work) {
-  $("message").textContent = "";
-  button.disabled = true;
-  try { await work(); } catch (error) { $("message").textContent = error.message; }
-  button.disabled = false;
-}
-
-function setOptions(select, values) {
-  const current = select.value;
-  select.replaceChildren(...values.map(v => el("option", {value: v, textContent: v})));
-  if (values.includes(current)) select.value = current;
-}
-
-async function loadSystem() {
-  const s = await api("/api/system");
-  const gpus = s.gpus.map(g => g.name + " (" + g.memory_gb + " GB)").join(", ");
-  $("system").replaceChildren(
-    el("strong", {textContent: "Training on " + s.device.toUpperCase()}), " — " + s.reason,
-    el("div", {className: "muted", textContent: [s.platform, "PyTorch " + s.torch,
-      s.cuda_build ? "CUDA " + s.cuda_build : null, gpus || null,
-      s.in_container ? "in a container" : "native"].filter(Boolean).join(" · ")}));
-  if (!$("model").options.length) { setOptions($("model"), s.models); $("model").value = "alexnet"; }
-}
-
-const describe = classes => Object.entries(classes).map(([k, v]) => k + " " + v).join(", ") || "empty";
-
-async function loadDatasets() {
-  const d = await api("/api/datasets");
-  const ready = d.processed.map(x => x.name);
-  $("datasets").replaceChildren(...d.raw.map(set => {
-    const row = el("div", {className: "row"}, el("strong", {textContent: set.name}),
-      el("span", {className: "muted", textContent: describe(set.classes)}));
-    if (ready.includes(set.name)) row.append("✓ ready to train");
-    else {
-      const button = el("button", {textContent: "Prepare"});
-      button.onclick = () => act(button, async () => {
-        await post("/api/datasets/prepare", {name: set.name});
-        await loadDatasets();
-      });
-      row.append(button);
-    }
-    return row;
-  }));
-  setOptions($("dataset"), ready);
-}
-
-function reportView(r) {
-  const names = Object.keys(r.per_class);
-  const table = (head, rows) => el("table", {},
-    el("tr", {}, ...head.map(h => el("th", {textContent: h}))),
-    ...rows.map(row => el("tr", {}, ...row.map(c => el("td", {textContent: c})))));
-  return el("div", {},
-    el("p", {textContent: "Test accuracy " + pct(r.accuracy) + " · macro-F1 " + r.macro_f1.toFixed(3)}),
-    table(["class", "precision", "recall", "images"], names.map(n => [n,
-      r.per_class[n].precision.toFixed(2), r.per_class[n].recall.toFixed(2), r.per_class[n].support])),
-    el("div", {className: "muted", textContent: "Confusion matrix: rows are true, columns predicted"}),
-    table(["", ...names], r.confusion_matrix.map((row, i) => [names[i], ...row])));
-}
-
-function runView(run) {
-  const last = run.epochs[run.epochs.length - 1];
-  const box = el("div", {}, el("div", {className: "row"},
-    el("strong", {textContent: run.name}),
-    el("span", {textContent: run.status + (run.device ? " on " + run.device : "")}),
-    el("span", {className: "muted", textContent: run.dataset +
-      (last ? " · epoch " + last.epoch + " · val accuracy " + pct(last.val_accuracy) +
-        " · val F1 " + last.val_macro_f1.toFixed(3) : "")})));
-  const button = (label, path) => {
-    const b = el("button", {textContent: label});
-    b.onclick = () => act(b, async () => { await post("/api/runs/" + run.name + path); await loadRuns(); });
-    box.firstChild.append(b);
-  };
-  if (run.status === "running") {
-    const p = run.progress;
-    box.append(el("progress", {max: p ? p.epochs * p.steps : 1,
-      value: p ? (p.epoch - 1) * p.steps + p.step : 0}));
-    button("Stop", "/stop");
-  } else if (run.has_model) button("Evaluate on test set", "/evaluate");
-  if (run.status === "failed") {
-    const pre = el("pre");
-    api("/api/runs/" + run.name + "/log").then(x => pre.textContent = x.log.slice(-2000));
-    box.append(pre);
-  }
-  if (run.report) box.append(reportView(run.report));
-  return box;
-}
-
-let lastRuns = "";
-async function loadRuns() {
-  const runs = await api("/api/runs");
-  const text = JSON.stringify(runs);
-  if (text === lastRuns) return;
-  lastRuns = text;
-  $("runs").replaceChildren(...runs.map(runView));
-  setOptions($("run"), runs.filter(r => r.has_model).map(r => r.name));
-  $("train").disabled = runs.some(r => r.status === "running");
-}
-
-$("upload").onclick = () => act($("upload"), async () => {
-  const form = new FormData();
-  form.append("name", $("upload-name").value);
-  if (!$("upload-file").files[0]) throw new Error("choose a zip file first");
-  form.append("file", $("upload-file").files[0]);
-  await post("/api/datasets/upload", form);
-  await loadDatasets();
-});
-
-$("train").onclick = () => act($("train"), async () => {
-  await post("/api/runs", {dataset: $("dataset").value, model: $("model").value,
-    epochs: +$("epochs").value, batch_size: +$("batch").value,
-    image_size: +$("size").value, pretrained: $("pretrained").checked});
-  await loadRuns();
-});
-
-async function classify(blob) {
-  $("message").textContent = "";
-  try {
-    if (!$("run").value) throw new Error("train a model first");
-    const form = new FormData();
-    form.append("file", blob, "image.jpg");
-    const found = await post("/api/runs/" + $("run").value + "/predict", form);
-    const bitmap = await createImageBitmap(blob, {imageOrientation: "from-image"});
-    const canvas = $("canvas"), g = canvas.getContext("2d");
-    canvas.width = found.width; canvas.height = found.height; canvas.hidden = false;
-    g.drawImage(bitmap, 0, 0, found.width, found.height);
-    g.lineWidth = Math.max(2, found.width / 200); g.strokeStyle = g.fillStyle = "#2f8f4e";
-    g.font = Math.max(14, found.width / 25) + "px system-ui";
-    $("result").replaceChildren(...found.faces.map((face, i) => {
-      if (face.box) {
-        const [l, t, r, b] = face.box;
-        g.strokeRect(l, t, r - l, b - t);
-        g.fillText(String(i + 1), l + 4, t + parseInt(g.font) );
-      }
-      return el("p", {textContent: (face.box ? "Face " + (i + 1) : "No face found, whole image") + ": " +
-        Object.entries(face.scores).slice(0, 3).map(([k, v]) => k + " " + pct(v)).join(", ")});
-    }));
-  } catch (error) { $("message").textContent = error.message; }
-}
-
-$("image").onchange = () => $("image").files[0] && classify($("image").files[0]);
-
-$("camera").onclick = () => act($("camera"), async () => {
-  const video = $("video");
-  if (video.srcObject) {
-    video.srcObject.getTracks().forEach(t => t.stop());
-    video.srcObject = null;
-  } else video.srcObject = await navigator.mediaDevices.getUserMedia({video: true});
-  video.hidden = $("snap").hidden = !video.srcObject;
-  $("camera").textContent = video.srcObject ? "Stop camera" : "Use camera";
-});
-
-$("snap").onclick = () => {
-  const video = $("video");
-  const shot = el("canvas", {width: video.videoWidth, height: video.videoHeight});
-  shot.getContext("2d").drawImage(video, 0, 0);
-  shot.toBlob(classify, "image/jpeg", 0.92);
-};
-
-async function refresh() {
-  try { await loadRuns(); } catch (error) { $("message").textContent = error.message; }
-  setTimeout(refresh, 2000);
-}
-loadSystem(); loadDatasets(); refresh();
-</script>
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="#/overview">
+      <span class="brand-mark" id="brand-mark"></span>
+      <span><strong>FaceSense</strong><small>Emotion research platform</small></span>
+    </a>
+    <nav id="nav" aria-label="Main"></nav>
+    <div class="selection" id="selection"></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="title"></h1>
+        <p id="subtitle"></p>
+      </div>
+      <div id="status-pill"></div>
+    </header>
+    <div id="view" class="view"></div>
+    <footer class="footnote">
+      A facial expression is not a reliable measure of how someone feels. Research use only.
+    </footer>
+  </main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="/static/app.js" defer></script>
 </body>
 </html>
