@@ -1,0 +1,5 @@
+*
+!pyproject.toml
+!ReadMe.md
+!src/**
+**/__pycache__

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "facesense"
+version = "0.2.0"
+description = "Facial expression classification with transfer learning in PyTorch"
+readme = "ReadMe.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "pillow>=10",
+    # OpenCV 5 drops the Haar face detector used in faces.py
+    "opencv-python-headless>=4.8,<5",
+    "tqdm>=4.66",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.12",
+]
+
+[project.scripts]
+facesense = "facesense.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "httpx2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/facesense"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI declares request parameters as defaults
+extend-immutable-calls = ["fastapi.File", "fastapi.Form"]

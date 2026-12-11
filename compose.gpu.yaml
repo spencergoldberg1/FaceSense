@@ -1,0 +1,10 @@
+# Adds NVIDIA GPUs. Needs the NVIDIA driver and Container Toolkit on the host.
+services:
+  facesense:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

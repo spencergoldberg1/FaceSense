@@ -1,0 +1,16 @@
+services:
+  facesense:
+    build:
+      context: .
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
+    image: facesense:${FACESENSE_TAG:-cpu}
+    ports:
+      # Only this computer can reach the app: it has no login.
+      - "127.0.0.1:${PORT:-8000}:8000"
+    volumes:
+      - ./data:/workspace/data
+      - ./runs:/workspace/runs
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    shm_size: 2gb
+    init: true

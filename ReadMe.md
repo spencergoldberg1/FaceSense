@@ -1,63 +1,265 @@
-# FaceSense - Facial Recognition with AlexNet
 <img src="images/FaceSense.png" alt="FaceSense logo">
-Facial recognition technology has numerous potential applications in real-world scenarios, particularly in commerce and marketing. The ability to accurately identify human emotions in real-time applications has significant implications, including in customer experience, healthcare, and security.
 
-### To learn more about this project, watch the video below:
+# FaceSense: Emotion Detection from Faces with AlexNet
 
-[![Video Preview](https://img.youtube.com/vi/tQvNlkWWUNg/0.jpg)](https://youtu.be/tQvNlkWWUNg)
+A research project on how a convolutional neural network learns to read facial expressions, using AlexNet as the framework. It began as a research project at **Florida Atlantic University** and has grown into a reproducible, containerized system for preparing data, training, evaluating and testing models.
 
+**Author:** Spencer Goldberg · [Original presentation (PDF)](Emotion%20Recognition.pdf) · [Video](https://youtu.be/tQvNlkWWUNg)
 
-## Motivation
-The motivation for this project was to explore the potential of deep learning techniques for image recognition, specifically in the field of facial recognition. By accurately identifying human emotions, businesses and researchers can gain insight into a person's emotional state and reactions to various stimuli, including products, advertisements, and other forms of media.
+![The FaceSense web app](docs/images/app.jpg)
+
+## Contents
+
+- [Research question](#research-question)
+- [How the project evolved](#how-the-project-evolved)
+- [How AlexNet reads a face](#how-alexnet-reads-a-face)
+- [Distorting images to train the network](#distorting-images-to-train-the-network)
+- [Dataset](#dataset)
+- [Setup](#setup)
+- [Running an experiment](#running-an-experiment)
+- [Command line](#command-line)
+- [Project structure](#project-structure)
+- [Troubleshooting](#troubleshooting)
+- [Limitations and responsible use](#limitations-and-responsible-use)
+- [References](#references)
+
+## Research question
+
+How does a convolutional network turn the pixels of a face into a prediction about its expression, and how do changes to the training images (cropping, distorting and hiding parts of them) shape what it learns?
+
+AlexNet is the framework because it is small enough to follow layer by layer: five convolution layers and three fully connected layers.
+
+## How the project evolved
+
+| | Original research project | Current system |
+|---|---|---|
+| Expressions | happy, sad | angry, disgusted, fearful, happy, neutral, sad, surprised |
+| Images | 220 | 7,178 |
+| Splits | training, validation | training, validation, test |
+| Image changes | crop and mirror | crop, mirror, rotate, shift, shear, lighting, hidden patches |
+| Hardware | Google Colab | local CUDA, Apple GPU or CPU, detected automatically |
+| Software | notebooks | Python package, web app, command line, Docker, tests, CI |
+
+The first models memorized their small training set far better than they handled new images. That result motivated the larger dataset, the stronger image changes and the separate test set. The original notebooks remain in the Git history ([run 1](https://github.com/spencergoldberg1/FaceSense/blob/f6e051a/AlexNet/Emotion%20Recognition/Emotion%20Recognition.ipynb), [run 2](https://github.com/spencergoldberg1/FaceSense/blob/5fd1485/AlexNet/Emotion%20Recognition/Emotion_Recognition_Alexnet.ipynb)).
+
+## How AlexNet reads a face
+
+```mermaid
+flowchart LR
+    A[Face image] --> B[Detect and crop face]
+    B --> C[Grayscale, resize to 224x224, normalize]
+    C --> D[5 convolution layers]
+    D --> E[3 fully connected layers]
+    E --> F[Softmax: one probability per emotion]
+```
+
+### Layer by layer
+
+| Stage | Operation | Output (channels × height × width) |
+|---|---|---|
+| Input | grayscale copied to 3 channels | 3 × 224 × 224 |
+| Conv 1 | 64 filters of 11×11, stride 4, ReLU, max pool | 64 × 27 × 27 |
+| Conv 2 | 192 filters of 5×5, ReLU, max pool | 192 × 13 × 13 |
+| Conv 3 | 384 filters of 3×3, ReLU | 384 × 13 × 13 |
+| Conv 4 | 256 filters of 3×3, ReLU | 256 × 13 × 13 |
+| Conv 5 | 256 filters of 3×3, ReLU, max pool | 256 × 6 × 6 |
+| Classifier | dropout, 4096, dropout, 4096, output | 7 scores |
+
+- A **convolution** slides a small filter across the image and records how strongly each region matches it.
+- **ReLU** keeps positive responses and sets the rest to zero, which lets stacked layers learn non-linear patterns.
+- **Max pooling** keeps the strongest response in each small window, so the image is condensed step by step and small shifts matter less.
+- The **fully connected layers** combine the condensed features into a score for each emotion.
+- **Dropout** randomly switches off units during training, so the network cannot depend on any single one.
+
+### First-layer filters
+
+These are the patterns the first layer searches for, mostly edges and contrasts at different angles. They come from ImageNet pretraining and are then adjusted on faces.
+
+![AlexNet first-layer filters](docs/images/filters.png)
+
+### Feature maps
+
+Each row shows the five most active channels after one convolution layer. Early layers still resemble the face; deeper layers are coarser and respond to more abstract patterns. The face is a drawing, so that no real person's photo is published.
+
+![Feature maps after each convolution layer](docs/images/feature-maps.png)
+
+### Transfer learning
+
+The network starts with weights learned on ImageNet. Its last layer is replaced with one output per emotion, and all layers are then fine-tuned with cross-entropy loss and the AdamW optimizer. Rarer emotions get a larger weight in the loss. The epoch with the best validation macro-F1 is kept.
+
+## Distorting images to train the network
+
+Every time a training image is used, it is changed at random. The network therefore rarely sees the same picture twice and has to learn the expression, not the photo.
+
+![Examples of image distortions](docs/images/distortions.png)
+
+| Change | What it teaches |
+|---|---|
+| Random crop to 60–100% of the area | recognize an expression from part of a face |
+| Mirroring | left and right carry the same meaning |
+| Rotation, shift, shear | tolerate head tilt and imperfect framing |
+| Brightness and contrast | tolerate different lighting |
+| Random erasing | do not rely on one feature, such as the mouth |
+
+The panels are labelled examples of each idea; during training the amounts are random. Validation, testing and prediction use unaltered images.
 
 ## Dataset
-The dataset used for training and testing the model consists of images of happy and sad faces. The classes used were taken from the dataset that can be found [here](https://www.kaggle.com/datasets/chiragsoni/ferdata), and I only used the happy and sad image data for training.
 
-<div style="width: 100%;">
-  <div style="display:flex; justify-content:center; align-items:center; padding: 50px; margin: 0 auto;">
-    <img src="https://declutterthemind.com/wp-content/uploads/traitshappypeople.jpg.webp" alt="Happy Face" width="250" height="250" style="padding: 0px 20px;">
-    <img src="https://health.wyo.gov/wp-content/uploads/2020/08/sad-man-sitting-in-hoodie.jpg" alt="Sad Face" width="250" height="250" style="padding: 0px 20px;">
-  </div>
-</div>
+The current experiments use 7,178 grayscale 48×48 face images in seven classes. The class counts match the test split of [FER2013](https://www.kaggle.com/datasets/msambare/fer2013). Images are **not** included in this repository.
 
-## Methodology
-The model was implemented using the PyTorch library and the AlexNet architecture, which has been shown to be effective in image classification tasks. The network consists of five convolutional layers and three fully connected layers, with ReLU activation and dropout regularization to prevent overfitting. The model was trained on a GPU for 100 epochs, achieving an accuracy of 98% on the test set.
+Any dataset works if it has one folder of images per class:
 
-## Results and Discussion
-The model achieved an accuracy of 92% on the validation set, demonstrating its effectiveness in recognizing human emotions. However, there is still room for improvement in terms of accuracy and robustness in real-world scenarios. Future work could involve expanding the dataset to include additional emotions, refining the model architecture to improve accuracy, and testing the model in real-world scenarios.
+```
+data/raw/fer2013/
+├── angry/
+├── disgusted/
+├── fearful/
+├── happy/
+├── neutral/
+├── sad/
+└── surprised/
+```
 
-## Train New Model
-If you are interested in training your own model on any dataset you like, follow this link [here](https://github.com/spencergoldberg1/FaceSense/blob/develop/Script), and to view the instructions on how to run the python script.
+Preparing a dataset makes stratified 70/15/15 splits with a fixed seed. Byte-identical images are kept once, and images filed under two emotions are dropped.
 
-NOTE: Must be in the 'Script' directory to run the python script titled ['alexnet.py'](https://github.com/spencergoldberg1/FaceSense/blob/develop/Script/alexnet.py).
+## Setup
 
-## Retail
-Facial recognition technology can be used in retail to identify customers and track their behavior in stores. This can provide valuable insights into customer preferences and help businesses improve their marketing and sales strategies. For example, by analyzing customer emotions, retailers can identify which products are resonating with customers and which are not. This information can then be used to make changes to the store layout or product placement to better meet the needs and preferences of customers.
+### Option A: Docker (recommended)
 
-<img src="https://gigasource.b-cdn.net/wp-content/uploads/2020/03/face-recognition-in-retail-store.jpg" alt="Retail Store">
+Needs [Docker](https://docs.docker.com/get-docker/) with Compose.
 
-## Healthcare
-Facial recognition technology can be used to monitor patients in hospitals and clinics. By analyzing facial expressions, healthcare professionals can gain insight into patient well-being and identify potential mental health concerns. For example, a patient who is displaying signs of stress or anxiety could be identified and provided with additional support or resources.
+```bash
+git clone https://github.com/spencergoldberg1/FaceSense.git
+```
 
-## <img src="https://indatalabs.com/wp-content/uploads/2020/07/facial-recognition-for-healthcare-disruption-1.png" alt="Healthcare">
+```bash
+cd FaceSense
+```
 
-Security
-Facial recognition technology can be used in security applications to identify individuals and prevent fraud or unauthorized access. For example, facial recognition technology can be used to monitor access to high-security areas in buildings or to prevent identity theft. In airports, facial recognition technology is being used to identify potential security risks and prevent unauthorized individuals from entering restricted areas.
+```bash
+./run.sh
+```
 
-<img src="https://diginomica.com/sites/default/files/images/2019-11/facial-recognition-threat.jpg" alt="Security">
+Open http://localhost:8000. The first start downloads PyTorch and builds the image. The first training run downloads the pretrained AlexNet weights (about 233 MB).
 
-## Advertising
-Facial recognition technology can be used in advertising to identify customer emotions and tailor advertising messages accordingly. For example, if a customer appears sad, the advertising message could be designed to improve mood or offer a discount on a product that is designed to lift spirits. Similarly, if a customer appears happy, the advertising message could be tailored to offer complementary products or to encourage additional purchases.
+Without the script (CPU only):
 
-## <img src="https://www.noldus.com/static/images/core-blog/persuasion-advertisements-facial-expresssion-1601906960.jpg" alt="Advertising">
-Overall Impact
-Facial recognition technology has the potential to revolutionize a wide range of industries, from customer experience to healthcare to security. By accurately identifying emotions and reactions, businesses and organizations can better meet the needs and preferences of their customers and clients. As the technology continues to evolve and become more sophisticated, we can expect to see even more applications of facial recognition technology in the future.
+```bash
+docker compose up --build
+```
 
-# Learn More
-To learn more about this project and my other work, please visit [my portfolio website](https://spencergoldberg1.github.io/Portfolio-Website/).
+### Option B: Native
 
-## Acknowledgments
-Special thanks to the Kaggle community for providing the Facial Expression Recognition Dataset used in this project. Additionally, thanks to the PyTorch team for creating a powerful and easy-to-use deep learning library.
+Needs [uv](https://docs.astral.sh/uv/). Use this on an Apple Silicon Mac, because Docker there cannot use the Apple GPU.
 
-## About FaceSense
-FaceSense is a project aimed at understanding people and how they interact with the world. By understanding someone's true emotion, it will help not only in making better product and advertisement recommendations based on how they are feeling but can also help marketers target their ads to the desired audience.
+```bash
+./run.sh --native
+```
+
+### Hardware detection
+
+| Machine | Command | Trains on |
+|---|---|---|
+| Linux, or Windows with WSL2, with an NVIDIA GPU | `./run.sh` | CUDA |
+| Apple Silicon Mac | `./run.sh --native` | Apple GPU (Metal) |
+| Docker without an NVIDIA GPU | `./run.sh` | CPU |
+
+For NVIDIA GPUs, install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). `run.sh` reads the driver's CUDA version, builds with a matching PyTorch and passes the GPU to the container. At start-up the app runs a test operation on the GPU and falls back to the CPU if it fails. Check what was detected:
+
+```bash
+uv run facesense doctor
+```
+
+## Running an experiment
+
+1. **Add data.** Copy class folders to `data/raw/<name>/`, or upload a zip in the app.
+2. **Prepare** the dataset to create the training, validation and test splits.
+3. **Train.** AlexNet is the default; ResNet-18 and ResNet-50 are available for comparison.
+4. **Evaluate** on the test set: accuracy, macro-F1, per-class precision and recall, and a confusion matrix.
+5. **Try it** on a photo or your camera.
+
+Results depend on the data, random seed and hardware, so run the evaluation on your own setup. Each run is saved under `runs/` with its settings and history.
+
+To read results fairly, compare macro-F1 as well as accuracy (the classes are uneven), and use the confusion matrix to see which emotions are mistaken for one another.
+
+## Command line
+
+```bash
+uv sync
+```
+
+```bash
+uv run facesense prepare data/raw/fer2013
+```
+
+```bash
+uv run facesense train --config configs/alexnet.toml --data data/processed/fer2013
+```
+
+```bash
+uv run facesense evaluate runs/alexnet/best.pt --data data/processed/fer2013
+```
+
+```bash
+uv run facesense predict runs/alexnet/best.pt photo.jpg
+```
+
+Redraw the figures in this README from a trained model:
+
+```bash
+uv run python scripts/make_figures.py runs/alexnet/best.pt
+```
+
+## Project structure
+
+```
+src/facesense/
+  data.py        splits and image transformations
+  models.py      AlexNet and comparison models, checkpoints
+  engine.py      training and evaluation
+  metrics.py     accuracy, F1, confusion matrix
+  faces.py       face detection
+  predict.py     classify new images
+  hardware.py    CUDA / Apple GPU / CPU detection
+  web.py         web app API
+  workspace.py   datasets and training runs on disk
+configs/         training settings per model
+scripts/         figure generation
+tests/           automated tests
+Dockerfile, compose.yaml, compose.gpu.yaml, run.sh
+```
+
+Run the checks:
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run ruff check .
+```
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Port 8000 is in use | `PORT=8080 ./run.sh` |
+| The app says CPU on an NVIDIA machine | Update the driver, check the Container Toolkit, then run `./run.sh` again |
+| Out of memory while training | Lower the batch size |
+| Training is slow on CPU | Use fewer epochs, or run on a GPU |
+| No face found in a photo | The whole image is classified; use a clear, front-facing photo |
+
+## Limitations and responsible use
+
+- A facial expression is not a reliable measure of how someone feels.
+- Performance across age, gender, skin tone, lighting and pose has not been measured.
+- FER2013 images are small and some labels are ambiguous or wrong.
+- Face detection finds mostly front-facing faces.
+- This is research software. Do not use it to make decisions about people. Some uses of emotion recognition are legally restricted, for example at work and in schools under the EU AI Act.
+- The app has no login and listens only on your own computer. Do not expose it to a network as it is.
+
+## References
+
+- Krizhevsky, Sutskever and Hinton, [ImageNet Classification with Deep Convolutional Neural Networks](https://papers.nips.cc/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html), 2012.
+- Goodfellow et al., [Challenges in Representation Learning](https://arxiv.org/abs/1307.0414), 2013 (FER2013).
+- Zhong et al., [Random Erasing Data Augmentation](https://arxiv.org/abs/1708.04896), 2017.
